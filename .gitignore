@@ -1,0 +1,10 @@
+# ESP-IDF build output
+build/
+sdkconfig.old
+
+# IDE
+.vscode/
+.idea/
+
+# macOS
+.DS_Store
