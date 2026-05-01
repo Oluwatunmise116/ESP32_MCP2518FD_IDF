@@ -27,6 +27,13 @@ void app_main(void) {
     }
     printf("MCP2518FD init OK\n");
 
+    /* Accept only OBD-II reply IDs: 0x7E8–0x7EF (standard 11-bit).
+     * Filter 0x7E8, mask 0x7F8 — the lower 3 bits are don't-care,
+     * so all 8 possible ECU reply addresses pass while the rest of
+     * the bus traffic is dropped in hardware before filling the FIFO. */
+    mcp2518fd_init_mask(0, 0, 0x7F8);
+    mcp2518fd_init_filt(0, 0, 0x7E8);
+
     /* ── Run-once startup reads ─────────────────────────────────────────── */
     char vin[18];
     if (obd2_read_vin(VIN_PID_STANDARD, vin, 2000))
@@ -44,24 +51,26 @@ void app_main(void) {
     /* ── Polling loop ───────────────────────────────────────────────────── */
     float value;
     while (1) {
-        obd2_request_pid(PID_RPM);
-        if (obd2_wait_for_pid(PID_RPM, &value, 200))
+        if (obd2_query_pid(PID_RPM, &value, 500))
             printf("RPM: %.1f\n", value);
         else
             printf("RPM: timeout\n");
 
-        obd2_request_pid(PID_SPEED);
-        if (obd2_wait_for_pid(PID_SPEED, &value, 200))
+        if (obd2_query_pid(PID_SPEED, &value, 500))
             printf("Speed: %.0f km/h\n", value);
         else
             printf("Speed: timeout\n");
 
-        obd2_request_pid(PID_COOLANT_TEMP);
-        if (obd2_wait_for_pid(PID_COOLANT_TEMP, &value, 200))
+        if (obd2_query_pid(PID_COOLANT_TEMP, &value, 500))
             printf("Coolant Temp: %.0f C\n", value);
         else
             printf("Coolant Temp: timeout\n");
 
-        vTaskDelay(pdMS_TO_TICKS(500));
+        if (obd2_query_pid(PID_FUEL_LEVEL, &value, 500))
+            printf("Fuel Level: %.1f%%\n", value);
+        else
+            printf("Fuel Level: timeout\n");
+
+        vTaskDelay(pdMS_TO_TICKS(1000));
     }
 }

@@ -16,6 +16,23 @@ static bool is_obd_reply(unsigned long id) {
     return id >= OBD_REPLY_ID && id <= 0x7EFUL;
 }
 
+/* Drain stale frames before a new request. Capped at 32 to avoid an
+ * infinite loop if check_receive never clears, then yields so the IDLE
+ * task can reset the task watchdog (polling SPI blocks all tasks). */
+static void flush_rx(void) {
+    unsigned long id;
+    uint8_t len, buf[8];
+    for (int i = 0; i < 32 && mcp2518fd_check_receive() == CAN_MSGAVAIL; i++)
+        mcp2518fd_read_msg(&id, &len, buf);
+    vTaskDelay(pdMS_TO_TICKS(5));
+}
+
+static bool vin_is_valid(const uint8_t *vin) {
+    for (int i = 0; i < 17; i++)
+        if (vin[i] < 0x20 || vin[i] > 0x7E) return false;
+    return true;
+}
+
 /* ── Service 01 — live PIDs ─────────────────────────────────────────────── */
 
 void obd2_request_pid(uint8_t pid) {
@@ -49,6 +66,12 @@ bool obd2_wait_for_pid(uint8_t pid, float *value, uint32_t timeout_ms) {
         vTaskDelay(pdMS_TO_TICKS(1));
     }
     return false;
+}
+
+bool obd2_query_pid(uint8_t pid, float *value, uint32_t timeout_ms) {
+    flush_rx();
+    obd2_request_pid(pid);
+    return obd2_wait_for_pid(pid, value, timeout_ms);
 }
 
 /* ── Service 09 — VIN ───────────────────────────────────────────────────── */
@@ -90,6 +113,7 @@ bool obd2_read_vin(uint8_t pid, char *vin_out, uint32_t timeout_ms) {
             for (int i = 1; i < (int)len && collected < 17; i++)
                 vin[collected++] = buf[i];
             if (collected >= 17) {
+                if (!vin_is_valid(vin)) return false;
                 memcpy(vin_out, vin, 17);
                 vin_out[17] = '\0';
                 return true;
@@ -101,6 +125,7 @@ bool obd2_read_vin(uint8_t pid, char *vin_out, uint32_t timeout_ms) {
                 for (int i = 4; i < (int)len && collected < 17; i++)
                     vin[collected++] = buf[i];
                 if (collected >= 17) {
+                    if (!vin_is_valid(vin)) return false;
                     memcpy(vin_out, vin, 17);
                     vin_out[17] = '\0';
                     return true;

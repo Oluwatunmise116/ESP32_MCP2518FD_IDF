@@ -30,10 +30,16 @@ void obd2_request_pid(uint8_t pid);
 
 /*
  * Wait for a service-01 response and decode it into *value.
- * Decoding is PID-aware (RPM, speed, temperatures, etc.).
  * Returns true on success, false on timeout.
  */
 bool obd2_wait_for_pid(uint8_t pid, float *value, uint32_t timeout_ms);
+
+/*
+ * Preferred single-call alternative: flushes stale RX frames, sends the
+ * request, then waits for the response. Avoids timeouts caused by late
+ * responses from a previous request sitting in the buffer.
+ */
+bool obd2_query_pid(uint8_t pid, float *value, uint32_t timeout_ms);
 
 /* ── Service 09 — vehicle information ──────────────────────────────────── */
 
